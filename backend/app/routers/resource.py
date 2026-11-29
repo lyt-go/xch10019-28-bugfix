@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 
 from app.schemas import ActionPayload, ActionResult, EntryPayload, PageResult
 from app.services import service_for
+from app.services.base import csv_cell
 
 router = APIRouter(prefix="/api", tags=["业务资源"])
 
@@ -63,9 +64,9 @@ def export_entries(
     for item in items:
         values = [item.get("id"), *(item.get(field, "") for field in service.LIST_FIELDS),
                   item.get("status", "")]
+        fields = [None, *service.LIST_FIELDS, None]
         writer.writerow([
-            "'" + str(value) if str(value or "").startswith(("=", "+", "-", "@")) else value
-            for value in values
+            csv_cell(value, field) for value, field in zip(values, fields)
         ])
     return StreamingResponse(
         iter([output.getvalue()]), media_type="text/csv; charset=utf-8",

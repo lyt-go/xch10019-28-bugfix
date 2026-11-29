@@ -75,3 +75,39 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 路线坐标交付
+
+迁徙路线工作台（`/migration_track`）上方有「路线坐标交付表」面板，接口在
+`app/routers/route_delivery.py`、领域逻辑在 `app/services/route_delivery.py`：
+
+- 受理原格式交付表（`POST /api/route-deliveries`）并建立待验证路线草稿。
+- 上传修复版（`POST /api/route-deliveries/{id}/versions`）：按设备号 + 点号核对，
+  缺同一设备同一采样范围的行会被拦截，另一设备的同名点不能补缺行；等值资料只登记一次。
+- 中断恢复：文件先原子落盘再登记版本，保存后、确认回执前中断时，归档详情
+  (`GET /api/route-deliveries/{id}`) 的 `recovery` 会显示实际完成的步骤，
+  `POST .../resume` 只补做未完成的步骤，`POST .../confirm` 幂等且可重复确认。
+- 有效坐标确实改变的文件走 `POST /api/route-deliveries/{id}/corrections`，
+  登记为带更正编号的新凭据；重复提交不增加测点数。
+- 归档详情保留全部原始文件（`GET .../versions/{vid}/file`）和首次受理号；
+  草稿引用已采用版本的文件可立即读取。
+
+### 导出修复
+
+`app/services/base.py` 中的 `csv_cell` 按字段语义导出：坐标字段（`经纬度`/`经度`/`纬度`
+等）是合法数值时原样输出，西经负号不会被加上 `'` 前缀，小数位不变；备注等普通文本
+以 `= + - @` 开头时仍加 `'` 前缀按文本导出。存量的旧导出文件（负坐标带 `'` 前缀）
+仍可查看，读取交付表时会被识别为旧格式并还原为正确的负值。
+
+### 测试
+
+```bash
+cd backend
+.venv/bin/pip install pytest httpx
+.venv/bin/python -m pytest tests -q
+```
+
+`tests/test_route_delivery.py` 覆盖导出、校验拦截、真实进程中断恢复、替换幂等、
+归档和更正；中断场景由 `tests/conftest.py` 启动真实 uvicorn 子进程并让它在保存文件后
+`os._exit`。
+

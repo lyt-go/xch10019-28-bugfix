@@ -1,9 +1,43 @@
 """模块服务基类：共享查询、登记、动作和统计骨架，业务差异留在各模块文件。"""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.store import store
+
+# 坐标字段一律按数值交付：保留正负号与小数位，不做表格公式防护。
+COORDINATE_FIELDS = {
+    "经纬度", "经度", "纬度", "起点经纬度", "终点经纬度", "途经经纬度",
+    "longitude", "latitude", "lon", "lat", "lng", "coordinate", "coordinates",
+}
+_NUMERIC_COORDINATE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:\s*[,，;；/]\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+))*$")
+
+
+def is_coordinate_field(field: str) -> bool:
+    key = re.sub(r"[\s﻿]+", "", str(field)).strip().lower()
+    return key in COORDINATE_FIELDS or key.endswith("经纬度") or key.endswith("经度") or key.endswith("纬度")
+
+
+def csv_cell(value: Any, field: str | None = None) -> Any:
+    """按字段语义决定导出值。
+
+    - 坐标字段：合法的带符号数值原样输出，负号（含西经）不能被当成公式
+      加引号前缀；只有不以数值开头、却以 = + - @ 开头的文本才做文本保护。
+    - 其它字段（含备注）：以 = + - @ 开头的单元格仍按纯文本导出，避免被
+      表格软件当作公式执行。
+    """
+    if value is None or value == "":
+        return value
+    text = str(value)
+    if field is not None and is_coordinate_field(field):
+        raw = text.strip()
+        candidate = raw[1:].strip() if raw[:1] in {"'", "’"} else raw
+        if _NUMERIC_COORDINATE.fullmatch(candidate.replace(" ", "")):
+            return candidate
+    if text.startswith(("=", "+", "-", "@")):
+        return "'" + text
+    return value
 
 
 class BaseModuleService:

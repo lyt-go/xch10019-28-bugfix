@@ -3,8 +3,10 @@ const API_BASE = import.meta.env.VITE_API_BASE ?? ''
 
 export function request(path: string, init?: RequestInit): Promise<Response> {
   const url = path.startsWith('http') ? path : `${API_BASE}${path}`
+  // FormData 必须让浏览器自己带 multipart boundary，不能写死 JSON。
+  const isForm = typeof FormData !== 'undefined' && init?.body instanceof FormData
   return fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: isForm ? undefined : { 'Content-Type': 'application/json' },
     ...init,
   }).catch((error: unknown) => {
     const detail = error instanceof Error ? error.message : '请求未送达'
